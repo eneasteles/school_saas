@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 
@@ -104,6 +104,7 @@ const GENDER_OPTIONS = [
 
 export default function StudentsPage() {
   const router = useRouter();
+  const formCardRef = useRef<HTMLDivElement | null>(null);
 
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -137,9 +138,6 @@ export default function StudentsPage() {
   const [inclusionType, setInclusionType] = useState("");
   const [newStudentClassId, setNewStudentClassId] = useState<string>("");
   const [selectedGuardianIds, setSelectedGuardianIds] = useState<string[]>([]);
-  const [assigningStudentId, setAssigningStudentId] = useState<string | null>(null);
-  const [savingGuardiansStudentId, setSavingGuardiansStudentId] = useState<string | null>(null);
-  const [studentGuardianSelections, setStudentGuardianSelections] = useState<Record<string, string[]>>({});
   const [search, setSearch] = useState("");
 
   const token = useMemo(() => {
@@ -250,11 +248,6 @@ export default function StudentsPage() {
 
       const data = (await res.json()) as Student[];
       setStudents(data);
-      const selections: Record<string, string[]> = {};
-      data.forEach((s) => {
-        selections[s.id] = s.guardians.map((g) => g.id);
-      });
-      setStudentGuardianSelections(selections);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Erro inesperado");
     } finally {
@@ -334,6 +327,35 @@ export default function StudentsPage() {
       setError(err instanceof Error ? err.message : "Erro inesperado");
       setLoading(false);
     }
+  }
+
+  function resetStudentForm() {
+    setSelectedPersonId("");
+    setBirthDate("");
+    setStudentEmail("");
+    setStudentPhoto("");
+    setSocialName("");
+    setGender("");
+    setNationality(DEFAULT_NATIONALITY);
+    setPlaceOfBirth("");
+    setEmergencyContactName("");
+    setEmergencyContactPhone("");
+    setBloodType("");
+    setAllergies("");
+    setMedications("");
+    setHealthNotes("");
+    setEnrollmentStatus("");
+    setEnrollmentDate("");
+    setIsInclusion("");
+    setInclusionType("");
+    setNewStudentClassId("");
+    setSelectedGuardianIds([]);
+    setError(null);
+  }
+
+  function selectStudentForEditing(personId: string) {
+    setSelectedPersonId(personId);
+    formCardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   async function createStudent(e: React.FormEvent) {
@@ -444,26 +466,7 @@ export default function StudentsPage() {
         }
       }
 
-      setSelectedPersonId("");
-      setBirthDate("");
-      setStudentEmail("");
-      setStudentPhoto("");
-      setSocialName("");
-      setGender("");
-      setNationality(DEFAULT_NATIONALITY);
-      setPlaceOfBirth("");
-      setEmergencyContactName("");
-      setEmergencyContactPhone("");
-      setBloodType("");
-      setAllergies("");
-      setMedications("");
-      setHealthNotes("");
-      setEnrollmentStatus("");
-      setEnrollmentDate("");
-      setIsInclusion("");
-      setInclusionType("");
-      setNewStudentClassId("");
-      setSelectedGuardianIds([]);
+      resetStudentForm();
       await Promise.all([loadStudents(), loadStudentPeople()]);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Erro inesperado");
@@ -495,62 +498,6 @@ export default function StudentsPage() {
       setError(err instanceof Error ? err.message : "Erro inesperado");
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function assignClass(studentId: string, classId: string | null) {
-    setError(null);
-    setAssigningStudentId(studentId);
-
-    const auth = requireAuthOrRedirect();
-    if (!auth || !API) return;
-
-    try {
-      const res = await fetch(`${API}/students/${studentId}/class`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${auth.token}`,
-        },
-        body: JSON.stringify({ class_id: classId }),
-      });
-
-      if (!res.ok) {
-        const txt = await res.text();
-        throw new Error(txt || "Erro vinculando turma");
-      }
-
-      await loadStudents();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Erro inesperado");
-    } finally {
-      setAssigningStudentId(null);
-    }
-  }
-
-  async function saveStudentGuardians(studentId: string) {
-    setError(null);
-    setSavingGuardiansStudentId(studentId);
-    const auth = requireAuthOrRedirect();
-    if (!auth || !API) return;
-
-    try {
-      const res = await fetch(`${API}/students/${studentId}/guardians`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${auth.token}`,
-        },
-        body: JSON.stringify({
-          guardian_ids: studentGuardianSelections[studentId] ?? [],
-        }),
-      });
-      if (!res.ok) throw new Error(await res.text());
-      await loadStudents();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Erro inesperado");
-    } finally {
-      setSavingGuardiansStudentId(null);
     }
   }
 
@@ -656,6 +603,11 @@ export default function StudentsPage() {
       );
     });
   }, [availableStudentPeople, studentPersonSearch]);
+
+  const selectedLaunchOption = useMemo(
+    () => availableStudentPeople.find((p) => p.person_id === selectedPersonId.trim()) ?? null,
+    [availableStudentPeople, selectedPersonId],
+  );
 
   useEffect(() => {
     if (!mounted) return;
@@ -783,13 +735,134 @@ export default function StudentsPage() {
           </div>
         )}
 
-        <div className="mt-6 space-y-6">
-          <div className="rounded-2xl bg-white shadow p-6 border border-neutral-200">
-              <h2 className="text-lg font-semibold tracking-tight">Lançar Aluno do Cadastro Único</h2>
-              <p className="mt-2 text-sm text-neutral-600">Selecione o aluno e complete somente dados específicos (turma, nascimento, responsáveis e e-mail).</p>
+        <div className="mt-6 flex flex-col gap-6">
+          <div className="order-1 rounded-2xl bg-white shadow p-6 border border-neutral-200">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-semibold tracking-tight">Lista</h2>
+                  <p className="mt-1 text-sm text-neutral-600">Clique em um aluno para abrir todos os dados no formulário de edição.</p>
+                </div>
+                <div className="text-xs text-neutral-500">
+                  {loading ? "Carregando..." : `${filteredStudents.length} aluno(s)`}
+                </div>
+              </div>
 
-              <form className="mt-6 grid gap-4 md:grid-cols-2" onSubmit={createStudent}>
-                <div className="md:col-span-2">
+              <div className="mt-3">
+                <label className="text-xs font-semibold text-neutral-700">Pesquisar aluno</label>
+                <input
+                  className="mt-2 h-10 w-full rounded-2xl border-2 border-neutral-700 bg-white px-4 text-sm font-semibold text-neutral-950"
+                  placeholder="Nome, matrícula ou resp. vinculado"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+
+              <div className="mt-4">
+                {loading && <div className="text-sm text-neutral-600">Carregando...</div>}
+
+                {!loading && filteredStudents.length === 0 && (
+                  <div className="text-sm text-neutral-600">Nenhum aluno encontrado.</div>
+                )}
+
+                <div className="mt-4 space-y-2">
+                  {filteredStudents.map((s) => {
+                    const linkedParents = parentPeople
+                      .filter((p) => (p.parent_student_ids ?? []).includes(s.id))
+                      .sort((a, b) => a.full_name.localeCompare(b.full_name));
+                    const linkedPickup = pickupPeople
+                      .filter((p) => (p.pickup_student_ids ?? []).includes(s.id))
+                      .sort((a, b) => a.full_name.localeCompare(b.full_name));
+                    const isSelected = selectedPersonId === s.person_id;
+
+                    return (
+                      <div
+                        key={s.id}
+                        className={`rounded-2xl border px-3 py-3 transition ${
+                          isSelected
+                            ? "border-neutral-900 bg-neutral-100"
+                            : "border-neutral-200 bg-white hover:bg-neutral-50"
+                        }`}
+                      >
+                        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                          <button
+                            type="button"
+                            onClick={() => selectStudentForEditing(s.person_id)}
+                            className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                          >
+                            {s.photo_url ? (
+                              <Image src={s.photo_url} alt={`Foto de ${s.name}`} width={40} height={40} unoptimized className="h-10 w-10 rounded-full object-cover border border-neutral-300 shrink-0" />
+                            ) : (
+                              <div className="h-10 w-10 rounded-full border border-dashed border-neutral-300 bg-neutral-50 shrink-0" />
+                            )}
+                            <div className="grid min-w-0 flex-1 gap-2 md:grid-cols-[minmax(0,2fr)_minmax(150px,0.9fr)_minmax(0,1.4fr)]">
+                              <div className="min-w-0">
+                                <div className="truncate text-sm font-semibold text-neutral-900">{s.name}</div>
+                                <div className="truncate text-xs text-neutral-500">Matrícula: {s.registration}</div>
+                              </div>
+                              <div className="min-w-0 text-xs text-neutral-600">
+                                <div className="truncate">Turma: {classLabel(s.class_id)}</div>
+                                <div className="truncate">Situação: {s.enrollment_status || "Não informada"}</div>
+                              </div>
+                              <div className="min-w-0 text-xs text-neutral-600">
+                                <div className="truncate">Resp.: {linkedParents.length ? linkedParents.map((p) => p.full_name).join(", ") : "Nenhum"}</div>
+                                <div className="truncate">Busca: {linkedPickup.length ? linkedPickup.map((p) => p.full_name).join(", ") : "Nenhum"}</div>
+                              </div>
+                            </div>
+                          </button>
+
+                          <div className="flex items-center gap-2 md:shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => selectStudentForEditing(s.person_id)}
+                              className="rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-100"
+                            >
+                              Editar
+                            </button>
+                            <button
+                              onClick={() => deleteStudent(s.id)}
+                              disabled={busy}
+                              className="rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-60"
+                            >
+                              Excluir
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-4 text-xs text-neutral-500">
+                  {token ? (
+                    <>Token: <span className="font-mono">{token.slice(0, 18)}...</span></>
+                  ) : (
+                    "Token não encontrado."
+                  )}
+                </div>
+              </div>
+          </div>
+
+          <div ref={formCardRef} className="order-2 rounded-2xl bg-white shadow p-6 border border-neutral-200">
+              <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                <div>
+                  <h2 className="text-lg font-semibold tracking-tight">
+                    {selectedLaunchOption?.student_id ? "Editar aluno" : "Lançar Aluno do Cadastro Único"}
+                  </h2>
+                  <p className="mt-2 text-sm text-neutral-600">
+                    Selecione o aluno e complete somente dados específicos para criar ou atualizar o cadastro.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={resetStudentForm}
+                  className="h-10 rounded-xl border border-neutral-300 bg-white px-4 text-sm font-semibold text-neutral-800 hover:bg-neutral-100"
+                >
+                  Novo aluno
+                </button>
+              </div>
+
+              <form className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4" onSubmit={createStudent}>
+                <div className="md:col-span-2 xl:col-span-4">
                   <label className="text-xs font-semibold text-neutral-700">Cadastro tipo aluno</label>
                   <input
                     className="mt-2 h-10 w-full rounded-2xl border border-neutral-300 bg-white px-4 text-sm font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
@@ -822,14 +895,14 @@ export default function StudentsPage() {
                     </p>
                   )}
                 </div>
-                <div className="md:col-span-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-700">
+                <div className="md:col-span-2 xl:col-span-4 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-700">
                   Matrícula do cadastro: {(() => {
                     const selected = availableStudentPeople.find((p) => p.person_id === selectedPersonId);
                     return selected?.student_registration ?? extractStudentRegistration(selected?.notes ?? null) ?? "Não informada no Cadastro Único";
                   })()}
                 </div>
 
-                <div className="md:col-span-2">
+                <div>
                   <label className="text-xs font-semibold text-neutral-700">Turma (opcional)</label>
                   <select
                     className="mt-2 h-12 w-full rounded-2xl border border-neutral-300 bg-white px-4 text-sm font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
@@ -846,7 +919,7 @@ export default function StudentsPage() {
                   </select>
                 </div>
 
-                <div className="md:col-span-2">
+                <div>
                   <label className="text-xs font-semibold text-neutral-700">Data de nascimento (opcional)</label>
                   <input
                     type="date"
@@ -857,7 +930,28 @@ export default function StudentsPage() {
                   />
                 </div>
 
-                <div className="md:col-span-2">
+                <div>
+                  <label className="text-xs font-semibold text-neutral-700">E-mail do aluno (opcional)</label>
+                  <input
+                    className="mt-2 h-12 w-full rounded-2xl border border-neutral-300 bg-white px-4 text-sm font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
+                    value={studentEmail}
+                    onChange={(e) => setStudentEmail(e.target.value)}
+                    disabled={busy}
+                    placeholder="ex: aluno@escola.com"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-neutral-700">Nome social (opcional)</label>
+                  <input
+                    className="mt-2 h-12 w-full rounded-2xl border border-neutral-300 bg-white px-4 text-sm font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
+                    value={socialName}
+                    onChange={(e) => setSocialName(e.target.value)}
+                    disabled={busy}
+                  />
+                </div>
+
+                <div className="md:col-span-2 xl:col-span-4">
                   <label className="text-xs font-semibold text-neutral-700">
                     Resp. vinculados (pais/mães associados no Cadastro Único)
                   </label>
@@ -870,7 +964,7 @@ export default function StudentsPage() {
                   </div>
                 </div>
 
-                <div className="md:col-span-2">
+                <div className="md:col-span-2 xl:col-span-4">
                   <label className="text-xs font-semibold text-neutral-700">
                     Autorizados para buscar aluno (Cadastro Único)
                   </label>
@@ -883,18 +977,7 @@ export default function StudentsPage() {
                   </div>
                 </div>
 
-                <div className="md:col-span-2">
-                  <label className="text-xs font-semibold text-neutral-700">E-mail do aluno (opcional)</label>
-                  <input
-                    className="mt-2 h-12 w-full rounded-2xl border border-neutral-300 bg-white px-4 text-sm font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
-                    value={studentEmail}
-                    onChange={(e) => setStudentEmail(e.target.value)}
-                    disabled={busy}
-                    placeholder="ex: aluno@escola.com"
-                  />
-                </div>
-
-                <div>
+                <div className="xl:col-span-2">
                   <label className="text-xs font-semibold text-neutral-700">Foto do aluno (opcional)</label>
                   <div className="mt-2 flex items-center gap-3">
                     {studentPhoto ? (
@@ -927,17 +1010,7 @@ export default function StudentsPage() {
                   </div>
                 </div>
 
-                <div>
-                  <label className="text-xs font-semibold text-neutral-700">Nome social (opcional)</label>
-                  <input
-                    className="mt-2 h-12 w-full rounded-2xl border border-neutral-300 bg-white px-4 text-sm font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
-                    value={socialName}
-                    onChange={(e) => setSocialName(e.target.value)}
-                    disabled={busy}
-                  />
-                </div>
-
-                <div className="md:col-span-2 grid gap-4 md:grid-cols-2">
+                <div className="md:col-span-2 xl:col-span-2 grid gap-4 md:grid-cols-2">
                   <div>
                     <label className="text-xs font-semibold text-neutral-700">Gênero (opcional)</label>
                     <select
@@ -965,7 +1038,7 @@ export default function StudentsPage() {
                   </div>
                 </div>
 
-                <div className="md:col-span-2 grid gap-4 md:grid-cols-2">
+                <div className="md:col-span-2 xl:col-span-2 grid gap-4 md:grid-cols-2">
                   <div>
                     <label className="text-xs font-semibold text-neutral-700">Naturalidade (opcional)</label>
                     <input
@@ -987,7 +1060,7 @@ export default function StudentsPage() {
                   </div>
                 </div>
 
-                <div className="md:col-span-2 grid gap-4 md:grid-cols-2">
+                <div className="md:col-span-2 xl:col-span-2 grid gap-4 md:grid-cols-2">
                   <div>
                     <label className="text-xs font-semibold text-neutral-700">Contato de emergência (nome)</label>
                     <input
@@ -1008,7 +1081,7 @@ export default function StudentsPage() {
                   </div>
                 </div>
 
-                <div className="md:col-span-2 grid gap-4 md:grid-cols-2">
+                <div className="md:col-span-2 xl:col-span-2 grid gap-4 md:grid-cols-2">
                   <div>
                     <label className="text-xs font-semibold text-neutral-700">Aluno de inclusão?</label>
                     <select
@@ -1038,7 +1111,7 @@ export default function StudentsPage() {
                   </div>
                 </div>
 
-                <div className="md:col-span-2 grid gap-4 md:grid-cols-2">
+                <div className="md:col-span-2 xl:col-span-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                   <div>
                     <label className="text-xs font-semibold text-neutral-700">Situação da matrícula</label>
                     <select
@@ -1066,235 +1139,45 @@ export default function StudentsPage() {
                   </div>
                 </div>
 
-                <div className="md:col-span-2">
-                  <label className="text-xs font-semibold text-neutral-700">Alergias (opcional)</label>
-                  <textarea
-                    className="mt-2 min-h-20 w-full rounded-2xl border border-neutral-300 bg-white px-4 py-3 text-sm font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
-                    value={allergies}
-                    onChange={(e) => setAllergies(e.target.value)}
-                    disabled={busy}
-                  />
-                </div>
-
-                <div className="md:col-span-2">
-                  <label className="text-xs font-semibold text-neutral-700">Medicamentos (opcional)</label>
-                  <textarea
-                    className="mt-2 min-h-20 w-full rounded-2xl border border-neutral-300 bg-white px-4 py-3 text-sm font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
-                    value={medications}
-                    onChange={(e) => setMedications(e.target.value)}
-                    disabled={busy}
-                  />
-                </div>
-
-                <div className="md:col-span-2">
-                  <label className="text-xs font-semibold text-neutral-700">Observações de saúde (opcional)</label>
-                  <textarea
-                    className="mt-2 min-h-20 w-full rounded-2xl border border-neutral-300 bg-white px-4 py-3 text-sm font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
-                    value={healthNotes}
-                    onChange={(e) => setHealthNotes(e.target.value)}
-                    disabled={busy}
-                  />
+                <div className="md:col-span-2 xl:col-span-4 grid gap-4 xl:grid-cols-3">
+                  <div>
+                    <label className="text-xs font-semibold text-neutral-700">Alergias (opcional)</label>
+                    <textarea
+                      className="mt-2 min-h-20 w-full rounded-2xl border border-neutral-300 bg-white px-4 py-3 text-sm font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
+                      value={allergies}
+                      onChange={(e) => setAllergies(e.target.value)}
+                      disabled={busy}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-neutral-700">Medicamentos (opcional)</label>
+                    <textarea
+                      className="mt-2 min-h-20 w-full rounded-2xl border border-neutral-300 bg-white px-4 py-3 text-sm font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
+                      value={medications}
+                      onChange={(e) => setMedications(e.target.value)}
+                      disabled={busy}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-neutral-700">Observações de saúde (opcional)</label>
+                    <textarea
+                      className="mt-2 min-h-20 w-full rounded-2xl border border-neutral-300 bg-white px-4 py-3 text-sm font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
+                      value={healthNotes}
+                      onChange={(e) => setHealthNotes(e.target.value)}
+                      disabled={busy}
+                    />
+                  </div>
                 </div>
 
                 <button
                   disabled={busy}
-                  className="w-full rounded-2xl bg-black px-4 py-3 text-sm font-semibold text-white shadow hover:opacity-90 disabled:opacity-60 md:col-span-2"
+                  className="w-full rounded-2xl bg-black px-4 py-3 text-sm font-semibold text-white shadow hover:opacity-90 disabled:opacity-60 md:col-span-2 xl:col-span-4"
                 >
                   {busy ? "Salvando..." : "Salvar/Atualizar dados do aluno"}
                 </button>
               </form>
           </div>
 
-          <div className="rounded-2xl bg-white shadow p-6 border border-neutral-200">
-              <div className="flex items-center justify-between gap-4">
-                <h2 className="text-lg font-semibold tracking-tight">Lista</h2>
-                <div className="text-xs text-neutral-500">
-                  {loading ? "Carregando..." : `${filteredStudents.length} aluno(s)`}
-                </div>
-              </div>
-
-              <div className="mt-3">
-                <label className="text-xs font-semibold text-neutral-700">Pesquisar aluno</label>
-                <input
-                  className="mt-2 h-10 w-full rounded-2xl border-2 border-neutral-700 bg-white px-4 text-sm font-semibold text-neutral-950"
-                  placeholder="Nome, matrícula ou resp. vinculado"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </div>
-
-              <div className="mt-4">
-                {loading && <div className="text-sm text-neutral-600">Carregando...</div>}
-
-                {!loading && filteredStudents.length === 0 && (
-                  <div className="text-sm text-neutral-600">Nenhum aluno encontrado.</div>
-                )}
-
-                <div className="mt-4 grid gap-3">
-                  {filteredStudents.map((s) => (
-                    <div
-                      key={s.id}
-                      className="rounded-2xl border border-neutral-200 bg-white p-4 hover:bg-neutral-50"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          {s.photo_url ? (
-                            <Image src={s.photo_url} alt={`Foto de ${s.name}`} width={48} height={48} unoptimized className="mb-2 h-12 w-12 rounded-full object-cover border border-neutral-300" />
-                          ) : (
-                            <div className="mb-2 h-12 w-12 rounded-full border border-dashed border-neutral-300 bg-neutral-50" />
-                          )}
-                          <div className="text-sm font-semibold text-neutral-900">{s.name}</div>
-                          <div className="text-xs text-neutral-500">Matrícula: {s.registration}</div>
-                          <div className="mt-1 text-xs text-neutral-500">Turma atual: {classLabel(s.class_id)}</div>
-                          {s.birth_date && (
-                            <div className="mt-1 text-xs text-neutral-500">Nascimento: {s.birth_date}</div>
-                          )}
-                          <div className="mt-1 text-xs text-neutral-500">
-                            Resp. vinculados: {(() => {
-                              const linkedParents = parentPeople
-                                .filter((p) => (p.parent_student_ids ?? []).includes(s.id))
-                                .sort((a, b) => a.full_name.localeCompare(b.full_name));
-                              if (linkedParents.length === 0) return "Nenhum";
-                              return linkedParents
-                                .map((p) => `${p.full_name}${p.phone ? ` (${p.phone})` : ""}`)
-                                .join(", ");
-                            })()}
-                          </div>
-                          <div className="mt-1 text-xs text-neutral-500">
-                            Autorizados para buscar: {(() => {
-                              const linkedPickup = pickupPeople
-                                .filter((p) => (p.pickup_student_ids ?? []).includes(s.id))
-                                .sort((a, b) => a.full_name.localeCompare(b.full_name));
-                              if (linkedPickup.length === 0) return "Nenhum";
-                              return linkedPickup
-                                .map((p) => `${p.full_name}${p.phone ? ` (${p.phone})` : ""}`)
-                                .join(", ");
-                            })()}
-                          </div>
-                          {s.student_email && (
-                            <div className="mt-1 text-xs text-neutral-500">E-mail: {s.student_email}</div>
-                          )}
-                          {s.social_name && (
-                            <div className="mt-1 text-xs text-neutral-500">Nome social: {s.social_name}</div>
-                          )}
-                          {s.gender && (
-                            <div className="mt-1 text-xs text-neutral-500">Gênero: {s.gender}</div>
-                          )}
-                          {s.nationality && (
-                            <div className="mt-1 text-xs text-neutral-500">Nacionalidade: {s.nationality}</div>
-                          )}
-                          {s.place_of_birth && (
-                            <div className="mt-1 text-xs text-neutral-500">Naturalidade: {s.place_of_birth}</div>
-                          )}
-                          {s.address && (
-                            <div className="mt-1 text-xs text-neutral-500">Endereço: {s.address}</div>
-                          )}
-                          {(s.emergency_contact_name || s.emergency_contact_phone) && (
-                            <div className="mt-1 text-xs text-neutral-500">
-                              Emergência: {[s.emergency_contact_name, s.emergency_contact_phone].filter(Boolean).join(" - ")}
-                            </div>
-                          )}
-                          {s.blood_type && (
-                            <div className="mt-1 text-xs text-neutral-500">Tipo sanguíneo: {s.blood_type}</div>
-                          )}
-                          {s.enrollment_status && (
-                            <div className="mt-1 text-xs text-neutral-500">Situação: {s.enrollment_status}</div>
-                          )}
-                          {s.enrollment_date && (
-                            <div className="mt-1 text-xs text-neutral-500">Data matrícula: {s.enrollment_date}</div>
-                          )}
-                          {s.is_inclusion !== null && (
-                            <div className="mt-1 text-xs text-neutral-500">
-                              Inclusão: {s.is_inclusion ? "Sim" : "Não"}
-                            </div>
-                          )}
-                          {s.inclusion_type && (
-                            <div className="mt-1 text-xs text-neutral-500">Tipo de inclusão: {s.inclusion_type}</div>
-                          )}
-                          {s.allergies && (
-                            <div className="mt-1 text-xs text-neutral-500">Alergias: {s.allergies}</div>
-                          )}
-                          {s.medications && (
-                            <div className="mt-1 text-xs text-neutral-500">Medicamentos: {s.medications}</div>
-                          )}
-                          {s.health_notes && (
-                            <div className="mt-1 text-xs text-neutral-500">Saúde: {s.health_notes}</div>
-                          )}
-                          {s.notes && (
-                            <div className="mt-1 text-xs text-neutral-500">Obs: {s.notes}</div>
-                          )}
-                        </div>
-                        <button
-                          onClick={() => deleteStudent(s.id)}
-                          disabled={busy}
-                          className="rounded-2xl border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-60"
-                        >
-                          Excluir
-                        </button>
-                      </div>
-
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <select
-                          defaultValue={s.class_id ?? ""}
-                          onChange={(e) => assignClass(s.id, e.target.value || null)}
-                          className="h-10 rounded-2xl border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
-                          disabled={assigningStudentId === s.id}
-                        >
-                          <option value="">Sem turma</option>
-                          {classes.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.grade} - {c.name}
-                            </option>
-                          ))}
-                        </select>
-
-                        {assigningStudentId === s.id && (
-                          <span className="text-xs text-neutral-500">Salvando vínculo...</span>
-                        )}
-                      </div>
-
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <select
-                          multiple
-                          value={studentGuardianSelections[s.id] ?? []}
-                          onChange={(e) =>
-                            setStudentGuardianSelections((prev) => ({
-                              ...prev,
-                              [s.id]: Array.from(e.target.selectedOptions).map((option) => option.value),
-                            }))
-                          }
-                          className="min-h-24 rounded-2xl border border-neutral-300 bg-white px-3 py-2 text-xs font-medium text-neutral-900 outline-none focus:ring-4 focus:ring-black/10"
-                          disabled={savingGuardiansStudentId === s.id}
-                        >
-                          {guardians
-                            .filter((g) => g.is_active)
-                            .map((g) => (
-                              <option key={g.id} value={g.id}>
-                                {g.full_name}
-                              </option>
-                            ))}
-                        </select>
-                        <button
-                          onClick={() => saveStudentGuardians(s.id)}
-                          disabled={savingGuardiansStudentId === s.id}
-                          className="rounded-xl border border-blue-300 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-100 disabled:opacity-60"
-                        >
-                          {savingGuardiansStudentId === s.id ? "Salvando..." : "Salvar vínculos"}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mt-4 text-xs text-neutral-500">
-                  {token ? (
-                    <>Token: <span className="font-mono">{token.slice(0, 18)}...</span></>
-                  ) : (
-                    "Token não encontrado."
-                  )}
-                </div>
-              </div>
-          </div>
         </div>
       </div>
     </div>
